@@ -28,14 +28,19 @@ def start_network():
             "--peers",
         ] + [str(p) for p in peer_ports]
 
+        # [SỬA LỖI 2] Ghi log mỗi node ra tệp riêng thay vì PIPE không ai đọc:
+        # khi bộ đệm PIPE đầy, node bị treo ở lệnh ghi log.
+        log_dir = os.path.join(BASE_DIR, "logs")
+        os.makedirs(log_dir, exist_ok=True)
+        log_file = open(os.path.join(log_dir, f"{node_id}.log"), "w", encoding="utf-8")
         proc = subprocess.Popen(
             cmd,
             cwd=BASE_DIR,
-            stdout=subprocess.PIPE,
+            stdout=log_file,
             stderr=subprocess.STDOUT,
         )
         processes.append(proc)
-        print(f"  [+] Node {node_id} started on port {port} (PID: {proc.pid})")
+        print(f"  [+] Node {node_id} started on port {port} (PID: {proc.pid}, log: logs/{node_id}.log)")
 
     print(f"\n{'='*60}")
     print(f"  Network is running!")
