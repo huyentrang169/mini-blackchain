@@ -7,6 +7,7 @@ from core.transaction import Transaction
 from core.block import Block
 from core.blockchain import Blockchain
 from consensus.voting import VotingManager, VoteType
+from network.node import Node
 
 
 def test_wallet_creation():
@@ -119,6 +120,62 @@ def test_balance_tracking():
     print("[PASS] Balance tracking")
 
 
+def _make_network(ports=(5001, 5002, 5003, 5004)):
+    nodes = []
+    for p in ports:
+        peers = [{"node_id": f"node_{q}", "port": q} for q in ports if q != p]
+        n = Node(f"node_{p}", p, peers)
+        n._broadcast = lambda *args, **kwargs: None  # khong goi mang that trong test
+        nodes.append(n)
+    return nodes
+
+
+def test_leader_consistent_across_nodes():
+    nodes = _make_network()
+    assert {n.current_leader["node_id"] for n in nodes} == {"node_5001"}
+    wallet = Wallet()
+    tx = Transaction(sender=wallet.address, receiver="r", amount=1.0)
+    tx.sign(wallet)
+    nodes[0].blockchain.add_transaction(tx)
+    block = nodes[0].blockchain.create_block("node_5001")
+    block.finalize()
+    for n in nodes:
+        assert n.blockchain.add_block(Block.from_dict(block.to_dict()))
+    assert {n.current_leader["node_id"] for n in nodes} == {"node_5002"}
+    assert [n.is_leader for n in nodes] == [False, True, False, False]
+    print("[PASS] Leader consistent across nodes after rotation")
+
+
+def test_vote_before_proposal_is_buffered():
+    nodes = _make_network()
+    leader, follower = nodes[0], nodes[1]
+    wallet = Wallet()
+    tx = Transaction(sender=wallet.address, receiver="r", amount=1.0)
+    tx.sign(wallet)
+    leader.blockchain.add_transaction(tx)
+    proposal = leader.propose_block()
+    # phieu cua node_5003, node_5004 den follower truoc khoi de xuat
+    follower.receive_vote(proposal["hash"], "node_5003", True)
+    follower.receive_vote(proposal["hash"], "node_5004", True)
+    assert len(follower.blockchain.chain) == 1
+    follower.receive_block_proposal(proposal)
+    assert len(follower.blockchain.chain) == 2
+    assert follower.current_leader["node_id"] == "node_5002"
+    print("[PASS] Early votes are buffered and counted")
+
+
+def test_proposal_from_wrong_leader_rejected():
+    nodes = _make_network()
+    wallet = Wallet()
+    tx = Transaction(sender=wallet.address, receiver="r", amount=1.0)
+    tx.sign(wallet)
+    nodes[2].blockchain.add_transaction(tx)
+    fake = nodes[2].blockchain.create_block("node_5003")  # node_5003 khong phai leader
+    result = nodes[1].receive_block_proposal(fake.to_dict())
+    assert result["vote"] == "reject"
+    print("[PASS] Proposal from non-leader rejected")
+
+
 if __name__ == "__main__":
     print("\n" + "=" * 50)
     print("  Mini Blockchain - Test Suite")
@@ -133,6 +190,9 @@ if __name__ == "__main__":
     test_voting_consensus_approve()
     test_voting_consensus_reject()
     test_balance_tracking()
+    test_leader_consistent_across_nodes()
+    test_vote_before_proposal_is_buffered()
+    test_proposal_from_wrong_leader_rejected()
 
     print("\n" + "=" * 50)
     print("  All tests passed!")
