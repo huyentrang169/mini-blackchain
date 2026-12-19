@@ -28,19 +28,18 @@ def create_node(node_id: str, port: int, peer_ports: list):
     for i, p in enumerate(peer_ports):
         if p != port:
             peers.append({"node_id": f"node_{p}", "port": p})
+    # Leader do Node tự tính từ độ cao chuỗi (node có cổng nhỏ nhất làm leader đầu tiên).
     node = Node(node_id=node_id, port=port, peers=peers)
-    all_ports = sorted(peer_ports + [port] if port not in peer_ports else peer_ports)
-    first_port = all_ports[0]
-    if port == first_port:
-        node.is_leader = True
-        node.leader_index = 0
-    else:
-        node.leader_index = all_ports.index(first_port)
-        for i, n in enumerate(node.all_nodes):
-            if n["port"] == first_port:
-                node.leader_index = i
-                break
     logger.info(f"Node {node_id} created on port {port}, leader={node.is_leader}")
+
+
+# [SỬA LỖI 3] Cho phép dashboard ở cổng này gọi API của các node ở cổng khác (CORS).
+@app.after_request
+def add_cors_headers(response):
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return response
 
 
 @app.route("/")
